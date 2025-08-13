@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Activity Log - Gmail Auto Responder</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="/styles.css" rel="stylesheet">
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
+        <div class="container">
+            <a class="navbar-brand" href="/">
+                <i class="fas fa-envelope me-2"></i>
+                Gmail Auto Responder
+            </a>
+            <div class="navbar-nav ms-auto">
+                <a class="nav-link" href="/dashboard">Dashboard</a>
+                <a class="nav-link" href="/templates">Templates</a>
+                <a class="nav-link active" href="/activity">Activity</a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container mt-4">
+        <div class="row mb-4">
+            <div class="col">
+                <h1>Activity Log</h1>
+                <p class="text-muted">Recent email processing activity</p>
+            </div>
+            <div class="col-auto">
+                <button class="btn btn-outline-primary" onclick="loadAllData()">
+                    <i class="fas fa-sync me-2"></i>Refresh
+                </button>
+            </div>
+        </div>
+
+        <!-- Loading Indicator -->
+        <div id="loadingIndicator" class="text-center py-5">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+            <p class="mt-2">Loading activity...</p>
+        </div>
+
+        <!-- Activity Tabs -->
+        <ul class="nav nav-tabs mb-4 d-none" id="activityTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="processed-tab" data-bs-toggle="tab" data-bs-target="#processed" type="button" role="tab">
+                    <i class="fas fa-envelope me-2"></i>Processed Emails
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="replies-tab" data-bs-toggle="tab" data-bs-target="#replies" type="button" role="tab">
+                    <i class="fas fa-reply me-2"></i>Auto Replies
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="forwarded-tab" data-bs-toggle="tab" data-bs-target="#forwarded" type="button" role="tab">
+                    <i class="fas fa-share me-2"></i>Forwarded to Support
+                </button>
+            </li>
+        </ul>
+
+        <div class="tab-content d-none" id="activityTabContent">
+            <!-- Processed Emails Tab -->
+            <div class="tab-pane fade show active" id="processed" role="tabpanel">
+                <div id="processedContent"></div>
+            </div>
+
+            <!-- Sent Replies Tab -->
+            <div class="tab-pane fade" id="replies" role="tabpanel">
+                <div id="repliesContent"></div>
+            </div>
+
+            <!-- Forwarded Emails Tab -->
+            <div class="tab-pane fade" id="forwarded" role="tabpanel">
+                <div id="forwardedContent"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let processedEmails = [];
+        let sentReplies = [];
+        let forwardedEmails = [];
+
+        // Load all activity data
+        async function loadAllData() {
+            try {
+                document.getElementById('loadingIndicator').classList.remove('d-none');
+                document.getElementById('activityTabs').classList.add('d-none');
+                document.getElementById('activityTabContent').classList.add('d-none');
+
+                // Load all data in parallel
+                const [statsResponse, repliesResponse, forwardedResponse] = await Promise.all([
+                    fetch('/api/email/stats'),
+                    fetch('/api/email/sent-replies'),
+                    fetch('/api/email/forwarded')
+                ]);
+
+                const stats = await statsResponse.json();
+                sentReplies = await repliesResponse.json();
+                forwardedEmails = await forwardedResponse.json();
+                
+                // Extract processed emails from stats if available
+                processedEmails = stats.recentActivity || [];
+
+                displayAllData();
+            } catch (error) {
+                console.error('Error loading activity data:', error);
+                showError('Failed to load activity data');
+            } finally {
+                document.getElementById('loadingIndicator').classList.add('d-none');
+                document.getElementById('activityTabs').classList.remove('d-none');
+                document.getElementById('activityTabContent').classList.remove('d-none');
+            }
+        }
+
+        function displayAllData() {
+            displayProcessedEmails();
+            displaySentReplies();
+            displayForwardedEmails();
+        }
+
+        function displayProcessedEmails() {
+            const container = document.getElementById('processedContent');
+            
+            if (processedEmails.length === 0) {
+                container.innerHTML = `
+                    <div class="text-center py-5">
+                        <i class="fas fa-inbox fa-4x text-muted mb-3"></i>
+                        <h4>No Processed Emails</h4>
+                        <p class="text-muted">Email processing activity will appear here</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = processedEmails.map(email => `
+                <div class="col-12 mb-3">
+                    <div class="card">
+                        <div class="card-body">
+                            <div class="row align-items-center">
+                                <div class="col-md-8">
+                                    <h6 class="card-title mb-1">${email.subject || 'No Subject'}</h6>
+                                    <p class="text-muted mb-1">From: ${email.from || 'Unknown'}</p>
+                                    <small class="text-muted">
+                                        <i class="fas fa-clock me-1"></i>
+                                        ${new Date(email.processedAt).toLocaleString()}
+                                    </small>
+                                </div>
+                                <div class="col-md-4 text-end">
+                                    ${email.action === 'auto-replied' ? 
+                                        '<span class="badge bg-success"><i class="fas fa-reply me-1"></i>Auto-Replied</span>' :
+                                        '<span class="badge bg-warning"><i class="fas fa-share me-1"></i>Forwarded to Support</span>'
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function displaySentReplies() {
+            const container = document.getElementById('repliesContent');
+            
+            if (sentReplies.length === 0) {
+                container.innerHTML = `
+                    <div class="text-center py-5">
+                        <i class="fas fa-reply fa-4x text-muted mb-3"></i>
+                        <h4>No Auto-Replies Sent</h4>
+                        <p class="text-muted">Sent auto-replies will appear here</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = sentReplies.map(reply => `
+                <div class="col-12 mb-3">
+                    <div class="card">
+                        <div class="card-body">
+                            <div class="row">
+                                <div class="col-md-8">
+                                    <h6 class="card-title mb-1">${reply.subject}</h6>
+                                    <p class="text-muted mb-1">To: ${reply.to}</p>
+                                    <div class="mb-2">
+                                        <small class="text-muted">Response:</small>
+                                        <p class="small text-muted bg-light p-2 rounded">
+                                            ${reply.body.substring(0, 200)}...
+                                        </p>
+                                    </div>
+                                    <small class="text-muted">
+                                        <i class="fas fa-clock me-1"></i>
+                                        ${new Date(reply.sentAt).toLocaleString()}
+                                    </small>
+                                </div>
+                                <div class="col-md-4 text-end">
+                                    <span class="badge bg-success">
+                                        <i class="fas fa-paper-plane me-1"></i>Sent
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function displayForwardedEmails() {
+            const container = document.getElementById('forwardedContent');
+            
+            if (forwardedEmails.length === 0) {
+                container.innerHTML = `
+                    <div class="text-center py-5">
+                        <i class="fas fa-share fa-4x text-muted mb-3"></i>
+                        <h4>No Emails Forwarded</h4>
+                        <p class="text-muted">Emails forwarded to support will appear here</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = forwardedEmails.map(forwarded => `
+                <div class="col-12 mb-3">
+                    <div class="card">
+                        <div class="card-body">
+                            <div class="row align-items-center">
+                                <div class="col-md-8">
+                                    <h6 class="card-title mb-1">${forwarded.subject}</h6>
+                                    <p class="text-muted mb-1">Original From: ${forwarded.originalFrom}</p>
+                                    <p class="text-muted mb-1">Forwarded To: ${forwarded.forwardedTo}</p>
+                                    <small class="text-muted">
+                                        <i class="fas fa-clock me-1"></i>
+                                        ${new Date(forwarded.forwardedAt).toLocaleString()}
+                                    </small>
+                                </div>
+                                <div class="col-md-4 text-end">
+                                    <span class="badge bg-warning">
+                                        <i class="fas fa-user-tie me-1"></i>Needs Human Response
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function showError(message) {
+            const alertHtml = `
+                <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                    ${message}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            `;
+            document.querySelector('.container').insertAdjacentHTML('afterbegin', alertHtml);
+        }
+
+        // Load data on page load
+        document.addEventListener('DOMContentLoaded', loadAllData);
+    </script>
+</body>
+</html>
